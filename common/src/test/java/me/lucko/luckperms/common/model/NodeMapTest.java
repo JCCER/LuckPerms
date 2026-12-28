@@ -31,13 +31,16 @@ import com.google.common.collect.ImmutableSet;
 import me.lucko.luckperms.common.context.ImmutableContextSetImpl;
 import me.lucko.luckperms.common.model.nodemap.NodeMapMutable;
 import me.lucko.luckperms.common.node.factory.NodeBuilders;
+import me.lucko.luckperms.common.node.types.Permission;
 import me.lucko.luckperms.common.query.QueryOptionsBuilderImpl;
+import me.lucko.luckperms.common.storage.implementation.sql.SqlRowId;
 import me.lucko.luckperms.common.util.Difference;
 import net.luckperms.api.context.ContextSatisfyMode;
 import net.luckperms.api.context.ImmutableContextSet;
 import net.luckperms.api.model.data.DataType;
 import net.luckperms.api.node.Node;
 import net.luckperms.api.node.NodeType;
+import net.luckperms.api.node.metadata.NodeMetadataKey;
 import net.luckperms.api.node.metadata.types.InheritanceOriginMetadata;
 import net.luckperms.api.node.types.InheritanceNode;
 import net.luckperms.api.query.Flag;
@@ -55,7 +58,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -100,16 +105,24 @@ public class NodeMapTest {
     @Test
     public void testInheritanceOrigin() {
         NodeMapMutable map = new NodeMapMutable(this.mockHolder, DataType.NORMAL);
-        Node node = makeNode("test");
+        Node node = Permission.builder().permission("test").withMetadata(SqlRowId.KEY, new SqlRowId(1)).build();
 
         map.add(node);
 
+        // original node unchanged
+        assertEquals(Optional.empty(), node.getMetadata(InheritanceOriginMetadata.KEY));
+
         List<Node> nodes = map.asList();
         assertEquals(ImmutableList.of(node), map.asList());
+        Node nodeInMap = nodes.get(0);
 
-        InheritanceOriginMetadata origin = nodes.get(0).metadata(InheritanceOriginMetadata.KEY);
+        // check added inheritance origin
+        InheritanceOriginMetadata origin = nodeInMap.metadata(InheritanceOriginMetadata.KEY);
         assertEquals(ORIGIN, origin.getOrigin());
         assertEquals(DataType.NORMAL, origin.getDataType());
+
+        // existing metadata is retained
+        assertEquals(Optional.of(new SqlRowId(1)), nodeInMap.getMetadata(SqlRowId.KEY));
     }
 
     @ParameterizedTest
@@ -278,6 +291,34 @@ public class NodeMapTest {
         assertEquals(Set.of(a), diff.getRemoved());
 
         assertEquals(Set.of(b, c), map.asSet());
+    }
+
+    @Test
+    public void testReplaceContent() {
+        NodeMetadataKey<String> metadataKey = NodeMetadataKey.of("test", String.class);
+
+        Node initialA = Permission.builder().permission("a").withMetadata(metadataKey, "a-1").build();
+        Node initialB = Permission.builder().permission("b").withMetadata(metadataKey, "b-1").build();
+        Node replacedB = Permission.builder().permission("b").withMetadata(metadataKey, "b-2").build();
+        Node replacedC = Permission.builder().permission("c").withMetadata(metadataKey, "c-2").build();
+
+        NodeMapMutable map = new NodeMapMutable(this.mockHolder, DataType.NORMAL);
+        map.add(initialA);
+        map.add(initialB);
+
+        map.replaceContent(List.of(replacedB, replacedC));
+
+        LinkedHashSet<Node> nodes = map.asSet();
+        assertEquals(Set.of(replacedB, replacedC), nodes);
+
+        // ensure node metadata is overwritten
+        for (Node node : nodes) {
+            if (node.getKey().equals("b")) {
+                assertEquals("b-2", node.metadata(metadataKey));
+            } else if (node.getKey().equals("c")) {
+                assertEquals("c-2", node.metadata(metadataKey));
+            }
+        }
     }
 
     @ParameterizedTest(name = "s={0} w={1} is={2} iw={3}")

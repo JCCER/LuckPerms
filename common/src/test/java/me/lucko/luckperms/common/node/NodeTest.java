@@ -149,4 +149,19 @@ public class NodeTest {
         assertThrows(IllegalStateException.class, () -> node.metadata(key4));
     }
 
+    @Test
+    public void testBuilderDiscardsMetadata() {
+        NodeMetadataKey<String> metadataKey = NodeMetadataKey.of("test", String.class);
+
+        Node node = Permission.builder()
+                .permission("hello.world")
+                .withMetadata(metadataKey, "value")
+                .build();
+
+        Node copiedNode = node.toBuilder().build();
+
+        assertEquals(Optional.of("value"), node.getMetadata(metadataKey));
+        assertEquals(Optional.empty(), copiedNode.getMetadata(metadataKey));
+    }
+
 }
